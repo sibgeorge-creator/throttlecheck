@@ -1,0 +1,23 @@
+{
+  "_about": "Cache: pool -> {namespace, clusters[], pod_prefix, skip_signals[]}. Filled on first successful run so collectors skip scope discovery next time. pod_prefix is the app-level pod name prefix (pods are named after the app, not the pool). skip_signals = signals with NO series for this pool (fast path does not fire them); on appstats pools Memory+TPS publish no series.",
+  "_example": {
+    "r1pricing9": { "namespace": "appstats", "clusters": ["tess148"], "pod_prefix": "pricing9" }
+  },
+  "r1apilwiocont": {
+    "namespace": "appstats",
+    "clusters": ["tess25_prod", "tess37_prod", "tess38_prod", "tess79_prod", "tess127_prod", "tess134_prod", "tess137_prod", "tess148_prod", "tess174_prod"],
+    "pod_prefix": "apilwiocont-v2"
+  },
+  "r1locdatacont": {
+    "namespace": "appstats",
+    "clusters": ["tess45_prod", "tess79_prod", "tess134_prod", "tess148_prod", "tess174_prod"],
+    "pod_prefix": "locdatacont",
+    "skip_signals": ["Memory", "TPS"]
+  },
+  "r1signinsvc3cont": {
+    "namespace": "appstats",
+    "clusters": ["tess117_tcop", "tess118_tcop", "tess119_tcop"],
+    "pod_prefix": "signinsvc3cont",
+    "skip_signals": ["Memory", "TPS"]
+  }
+}

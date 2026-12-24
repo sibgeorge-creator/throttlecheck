@@ -1,0 +1,66 @@
+{
+  "_about": "Per-signal queries + thresholds for throttle-check. Placeholders $POOL $NS substituted at run time. LEARNED FROM LIVE RUNS (2026-12-24): throttle signals do NOT live in appstats events — the appevent_v3 `type` field is application transaction names (API, AsyncCb, AxisInflowPipeline...), not cpu/gc/tps/memory/busythreads. So every signal's primary source is now `metric` (Prometheus). Filter metrics by the `pool` LABEL (pool=\"$POOL\"), NOT by pod regex: pods are named after the APP not the pool (pool r1apilwiocont -> pods apilwiocont-v2-<rs>-<cluster>-<hash>). Do NOT pin a single $CLUSTER — a pool spans many clusters; omit cluster from the selector and read it back as a label with `sum by (pod, cluster)`.",
+  "window": "30m",
+  "namespace": "appstats",
+  "event_schema": "appevent_v3",
+  "backend": {
+    "_note": "Primary MCP backend is `mcp__sherlock__sherlock__*` (gateway https://mcp.aigateway.vip.ebay.com/mcp). `mcp__tess__*` is a FALLBACK that proxies to a separate `sherlockio` VIP which is frequently down (fetch failed). If sherlock is unauthenticated, user runs /mcp to reconnect, verify with /mcp-ping.",
+    "primary_metrics_tool": "mcp__sherlock__sherlock__query_metrics",
+    "primary_events_tool": "mcp__sherlock__sherlock__query_events",
+    "fallback_metrics_tool": "mcp__tess__query_metrics",
+    "fallback_events_tool": "mcp__tess__query_events"
+  },
+  "collectors": {
+    "runtime": ["GC", "TPS", "BusyThreads"],
+    "resource": ["CPU", "Memory"]
+  },
+  "signals": {
+    "CPU": {
+      "source": "metric",
+      "threshold": 25,
+      "verified": true,
+      "metric_query": "max by (pod, cluster) (max_over_time((increase(container_cpu_cfs_throttled_periods_total{pool=\"$POOL\"}[5m]) / clamp_min(increase(container_cpu_cfs_periods_total{pool=\"$POOL\"}[5m]), 1) * 100)[30m:5m]))",
+      "keep_if": "> 25",
+      "peak_unit": "% periods throttled"
+    },
+    "Memory": {
+      "source": "metric",
+      "threshold": 90,
+      "verified": true,
+      "metric_query": "max by (pod, cluster) (max_over_time((container_memory_working_set_bytes{pool=\"$POOL\"} / on(pod, cluster) group_left kube_pod_container_resource_limits{pool=\"$POOL\",resource=\"memory\"} * 100)[30m:5m]))",
+      "keep_if": "> 90",
+      "peak_unit": "% of mem limit"
+    },
+    "GC": {
+      "source": "metric",
+      "threshold": 1,
+      "verified": true,
+      "metric_query": "max by (pod, cluster) (max_over_time(jvm_gc_pause_seconds_max{pool=\"$POOL\"}[30m:5m]))",
+      "still_active_query": "max by (pod, cluster) (max_over_time(jvm_gc_pause_seconds_max{pool=\"$POOL\"}[5m]))",
+      "container_detail": {
+        "heap_pct": "sum by (pod, cluster) (jvm_memory_used_bytes{pool=\"$POOL\",area=\"heap\"}) / sum by (pod, cluster) (jvm_memory_max_bytes{pool=\"$POOL\",area=\"heap\"}) * 100",
+        "gc_flavour": "sum by (pod, cluster, action, cause) (rate(jvm_gc_pause_seconds_count{pool=\"$POOL\"}[5m]))"
+      },
+      "keep_if": "> 1",
+      "peak_unit": "s gc pause"
+    },
+    "TPS": {
+      "source": "metric",
+      "threshold": 0,
+      "verified": false,
+      "metric_query": "max by (pod, cluster) (max_over_time(sum by (pod, cluster) (rate(app_transactions_total{pool=\"$POOL\"}[5m]))[30m:5m]))",
+      "discover_hint": "TPS is throughput, not a throttle per se — report peak and flag sharp drops / load shed. If no app TPS metric, derive from events: sum by (pod) (count_over_time({_namespace_=\"$NS\",_schema_=\"appevent_v3\",pool=\"$POOL\"} | type=\"API\" [5m])).",
+      "keep_if": "report_peak",
+      "peak_unit": "tps"
+    },
+    "BusyThreads": {
+      "source": "metric",
+      "threshold": 200,
+      "verified": true,
+      "metric_query": "max by (pod, cluster) (max_over_time(appserverBusyThreads{pool=\"$POOL\"}[30m:5m]))",
+      "discover_hint": "Busy-threads gauge is `appserverBusyThreads` (camelCase); `appservermaxthreads` is the configured max and `container_threads` is total OS threads (~440, not busy). Compare busy vs max; fall back to >200.",
+      "keep_if": "> 200",
+      "peak_unit": "busy threads"
+    }
+  }
+}
